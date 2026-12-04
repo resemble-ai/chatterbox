@@ -26,10 +26,12 @@ dependencies = [
     "safetensors==0.5.3",
     "spacy-pkuseg",
     "pykakasi==2.3.0",
-    "gradio==6.8.0",
     "pyloudnorm",
     "omegaconf"
 ]
+
+[project.optional-dependencies]
+demo = ["gradio==6.8.0"]
 
 [project.urls]
 Homepage = "https://github.com/resemble-ai/chatterbox"
