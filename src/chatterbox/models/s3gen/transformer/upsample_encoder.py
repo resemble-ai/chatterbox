@@ -149,7 +149,7 @@ class UpsampleConformerEncoder(torch.nn.Module):
                 decoding
             use_dynamic_chunk (bool): whether use dynamic chunk size for
                 training or not, You can only use fixed chunk(chunk_size > 0)
-                or dyanmic chunk size(use_dynamic_chunk = True)
+                or dynamic chunk size(use_dynamic_chunk = True)
             global_cmvn (Optional[torch.nn.Module]): Optional GlobalCMVN module
             use_dynamic_left_chunk (bool): whether use dynamic left chunk in
                 dynamic chunk training
