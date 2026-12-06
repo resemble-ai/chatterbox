@@ -20,7 +20,7 @@ import torch
 class PositionwiseFeedForward(torch.nn.Module):
     """Positionwise feed forward layer.
 
-    FeedForward are appied on each position of the sequence.
+    FeedForward are applied on each position of the sequence.
     The output dim is same with the input dim.
 
     Args:
