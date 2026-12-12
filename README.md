@@ -153,7 +153,7 @@ The general-purpose Chatterbox Multilingual model supports the following languag
 
 Arabic (ar) • Danish (da) • German (de) • Greek (el) • English (en) • Spanish (es) • Finnish (fi) • French (fr) • Hebrew (he) • Hindi (hi) • Italian (it) • Japanese (ja) • Korean (ko) • Malay (ms) • Dutch (nl) • Norwegian (no) • Polish (pl) • Portuguese (pt) • Russian (ru) • Swedish (sv) • Swahili (sw) • Turkish (tr) • Chinese (zh)
 
-For local inference, pass one of the codes above as `language_id` to `generate()`. To check the codes and language names in your installed version before loading any model weights, call `ChatterboxMultilingualTTS.get_supported_languages()`. The hosted Resemble service has its own set of languages and regional locales.
+For local inference, pass one of the codes above as `language_id` to `generate()`. To check the codes and language names in your installed version before loading any model weights, call `ChatterboxMultilingualTTS.get_supported_languages()`. Resemble's former hosted service offered additional regional locales such as `kk-kz`.
 
 ## Single Language Pack
 
