@@ -82,12 +82,12 @@ class AttentionQKV(nn.Module):
         return self.combine_heads(out)
 
     def scaled_dot_product_attention(self, q, k, v, mask=None):
-        sim = torch.einsum("bhlt,bhls->bhts", q, k) * self.scale
+        sim = torch.einsum("bhid,bhjd->bhij", q, k) * self.scale
         if mask is not None:
             sim = sim.masked_fill(mask == 0, float('-inf'))
         attn = torch.softmax(sim, dim=-1)
         attn = self.dropout(attn)
-        return torch.einsum("bhts,bhls->bhlt", attn, v)
+        return torch.einsum("bhij,bhjd->bhid", attn, v)
 
     def flash_attention(self, q, k, v, mask=None):
         config = self.flash_config if self.flash_config else {}
@@ -149,7 +149,7 @@ class AttentionBlock2(nn.Module):
         self.proj_out = nn.Linear(channels, channels)
 
         if relative_pos_embeddings:
-            self.relative_pos_embeddings = RelativePositionBias(scale=(channels // self.num_heads) ** .5, causal=False, heads=num_heads, num_buckets=32, max_distance=64)
+            self.relative_pos_embeddings = RelativePositionBias(scale=(channels // self.num_heads) ** .5, causal=False, heads=self.num_heads, num_buckets=32, max_distance=64)
         else:
             self.relative_pos_embeddings = None
 
