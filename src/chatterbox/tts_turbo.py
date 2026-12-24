@@ -32,15 +32,14 @@ def punc_norm(text: str) -> str:
         Quick cleanup func for punctuation from LLMs or
         containing chars not seen often in the dataset
     """
-    if len(text) == 0:
+    # Normalize whitespace before checking for empty input or capitalizing.
+    text = " ".join(text.split())
+    if not text:
         return "You need to add some text for me to talk."
 
     # Capitalise first letter
     if text[0].islower():
         text = text[0].upper() + text[1:]
-
-    # Remove multiple space chars
-    text = " ".join(text.split())
 
     # Replace uncommon/llm punc
     punc_to_replace = [
