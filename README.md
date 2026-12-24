@@ -148,6 +148,66 @@ ta.save("test-2.wav", wav, model.sr)
 ```
 See `example_tts.py`, `example_tts_turbo.py`, `example_tts_nano.py`, and `example_vc.py` for more examples.
 
+## Train an English Chatterbox variant
+
+Install this checkout with `pip install .`. Prepare a JSONL file with different 2–20 second recordings of **one consenting speaker**. Use paths relative to the manifest and accurate English transcripts. Two clips are the minimum for separate reference and target examples. Use a larger dataset and keep separate evaluation scripts for quality checks.
+
+```jsonl
+{"audio_filepath":"a.wav","text":"Did you hear the rain last night?"}
+{"audio_filepath":"b.wav","text":"It stopped just before sunrise."}
+```
+
+```sh
+python -m chatterbox.finetune data/train.jsonl runs/alex.safetensors --steps 500 --device cuda \
+  --preview-text "The sun is shining through the kitchen window."
+```
+
+The optional preview reloads the checkpoint into a fresh T3, uses the first clip as reference, checks the signal, and writes `runs/alex.wav`. Use a sentence absent from training. Listen and check the words against the prompt. Signal checks alone cannot establish intelligibility or speaker similarity. For offline use add `--base-dir` pointing to the downloaded model files.
+
+The default trains the speech output head using next-token cross-entropy. Add `--full` to update the entire T3 model, or `--fresh-t3` to initialize T3 randomly for a large training run. The latter requires substantially more data and steps. Both keep the pretrained speaker encoder, tokenizer and waveform generator. Use `--init runs/alex.safetensors` with a new output path to continue from saved weights with a fresh optimizer. Checkpoints contain all T3 weights. This trainer supports English and the general-purpose multilingual models. Turbo, Nano and single-language packs are outside this recipe.
+
+```python
+from chatterbox.tts import ChatterboxTTS
+from safetensors.torch import load_file
+import torchaudio
+
+model = ChatterboxTTS.from_pretrained(device="cuda")
+model.t3.load_state_dict(load_file("runs/alex.safetensors"))
+audio = model.generate("A new sentence.", audio_prompt_path="data/a.wav")
+torchaudio.save("preview.wav", audio, model.sr)
+```
+
+## Fine-tune Chatterbox Multilingual V3 or V2
+
+Use the same single-speaker recording requirements as above. Save transcripts in UTF-8 and specify a [supported language code](#supported-languages) for each clip.
+
+```jsonl
+{"audio_filepath":"uno.wav","language_id":"es","text":"El viernes por la mañana viajamos en tren a la montaña."}
+{"audio_filepath":"dos.wav","language_id":"es","text":"Desde la estación caminamos hasta el río."}
+```
+
+```sh
+python -m chatterbox.finetune data/train.jsonl runs/voz.safetensors \
+  --model multilingual-v3 --steps 500 --device cuda \
+  --preview-language es --preview-text "El sol brilla por la ventana de la cocina."
+```
+
+- For V2, use `--model multilingual-v2` and load with `t3_model="v2"` below. Use the same model version when continuing with `--init`. Add `--full` to train all T3 weights.
+- Set `--language es` to supply a default for rows without `language_id`. Each row's language determines the tokenizer prefix. For mixed-language data the trainer prefers a different reference clip in the target language and falls back to another clip from the speaker.
+- A single-language preview defaults to the training language. For mixed data, specify `--preview-language` with `--preview-text`. You can also preview another supported language. The preview uses the first matching clip or the first clip overall.
+- With `--base-dir`, include the selected multilingual T3 weights, `ve.pt`, `s3gen.pt`, `grapheme_mtl_merged_expanded_v1.json` and `Cangjie5_TC.json`.
+
+```python
+from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+from safetensors.torch import load_file
+import torchaudio
+
+model = ChatterboxMultilingualTTS.from_pretrained(device="cuda", t3_model="v3")
+model.t3.load_state_dict(load_file("runs/voz.safetensors"))
+audio = model.generate("Buenas tardes, ¿cómo estás?", language_id="es", audio_prompt_path="data/uno.wav")
+torchaudio.save("voz.wav", audio, model.sr)
+```
+
 ## Supported Languages
 The general-purpose Chatterbox Multilingual model supports the following languages:
 
