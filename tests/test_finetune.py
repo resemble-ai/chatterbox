@@ -8,6 +8,7 @@ from unittest.mock import patch
 import torch
 from finetune import (
     check_base,
+    new_t3,
     preview_settings,
     read_examples,
     select_pair,
@@ -46,6 +47,8 @@ class TrainingTest(unittest.TestCase):
                 )
             manifest.write_text("\n".join(map(json.dumps, rows)))
             self.assertEqual(len(read_examples(manifest)), 2)
+            with self.assertRaisesRegex(ValueError, "Nano requires"):
+                read_examples(manifest, nano=True)
             supported = {"es", "fr"}
             with self.assertRaisesRegex(ValueError, "train.jsonl:1:.*language_id"):
                 read_examples(manifest, supported, None)
@@ -74,6 +77,14 @@ class TrainingTest(unittest.TestCase):
     def test_tiny_t3_update_and_reload(self):
         self._check_update(T3Config(), 9)
         self._check_update(T3Config.multilingual(), 1200)
+
+    def test_nano_update_and_reload(self):
+        hp = T3Config(text_tokens_dict_size=50276)
+        hp.llama_config_name = "GPT2_small"
+        hp.speech_tokens_dict_size = 6563
+        hp.input_pos_emb = None
+        hp.emotion_adv = False
+        self._check_update(hp, 50260)
 
     def test_offline_multilingual_tokenizer(self):
         import json
@@ -123,11 +134,13 @@ class TrainingTest(unittest.TestCase):
             num_attention_heads=4,
             num_key_value_heads=4,
         )
+        if cfg.get("model_type") == "gpt2":
+            cfg.update(n_embd=32, n_head=4, n_layer=1, n_positions=64)
         with (
             patch.dict(LLAMA_CONFIGS, {hp.llama_config_name: cfg}),
             tempfile.TemporaryDirectory() as tmp,
         ):
-            model = T3(hp).train()
+            model = new_t3(T3, hp).train()
             cond = T3Cond(
                 torch.randn(1, 256),
                 emotion_adv=torch.ones(1, 1, 1),
@@ -135,9 +148,15 @@ class TrainingTest(unittest.TestCase):
             )
             optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
             before = model.speech_head.weight.detach().clone()
-            loss = speech_loss(
-                model, cond, torch.tensor([[8, token]]), torch.tensor([[1, 2, 3]])
-            )
+            with patch.object(model, "forward", wraps=model.forward) as forward:
+                loss = speech_loss(
+                    model, cond, torch.tensor([[8, token]]), torch.tensor([[1, 2, 3]])
+                )
+            if model.is_gpt:
+                self.assertNotIn("tfmr.wte.weight", model.state_dict())
+                self.assertEqual(
+                    forward.call_args.kwargs["text_tokens"].tolist(), [[8, token]]
+                )
             self.assertTrue(torch.isfinite(loss))
             loss.backward()
             self.assertIsNotNone(model.speech_emb.weight.grad)
@@ -145,7 +164,7 @@ class TrainingTest(unittest.TestCase):
             self.assertFalse(torch.equal(before, model.speech_head.weight))
             path = str(Path(tmp) / "t3.safetensors")
             save_file(model.state_dict(), path)
-            restored = T3(hp)
+            restored = new_t3(T3, hp)
             restored.load_state_dict(load_file(path))
             torch.testing.assert_close(
                 restored.speech_head.weight, model.speech_head.weight

@@ -164,7 +164,7 @@ python -m chatterbox.finetune data/train.jsonl runs/alex.safetensors --steps 500
 
 The optional preview reloads the checkpoint into a fresh T3, uses the first clip as reference, checks the signal, and writes `runs/alex.wav`. Use a sentence absent from training. Listen and check the words against the prompt. Signal checks alone cannot establish intelligibility or speaker similarity. For offline use add `--base-dir` pointing to the downloaded model files.
 
-The default trains the speech output head using next-token cross-entropy. Add `--full` to update the entire T3 model, or `--fresh-t3` to initialize T3 randomly for a large training run. The latter requires substantially more data and steps. Both keep the pretrained speaker encoder, tokenizer and waveform generator. Use `--init runs/alex.safetensors` with a new output path to continue from saved weights with a fresh optimizer. Checkpoints contain all T3 weights. This trainer supports English and the general-purpose multilingual models. Turbo, Nano and single-language packs are outside this recipe.
+The default trains the speech output head using next-token cross-entropy. Add `--full` to update the entire T3 model, or `--fresh-t3` to initialize T3 randomly for a large training run. The latter requires substantially more data and steps. Both keep the pretrained speaker encoder, tokenizer and waveform generator. Use `--init runs/alex.safetensors` with a new output path to continue from saved weights with a fresh optimizer. Checkpoints contain all T3 weights. This trainer supports English, Nano and the general-purpose multilingual models. Turbo and single-language packs are outside this recipe.
 
 ```python
 from chatterbox.tts import ChatterboxTTS
@@ -175,6 +175,31 @@ model = ChatterboxTTS.from_pretrained(device="cuda")
 model.t3.load_state_dict(load_file("runs/alex.safetensors"))
 audio = model.generate("A new sentence.", audio_prompt_path="data/a.wav")
 torchaudio.save("preview.wav", audio, model.sr)
+```
+
+## Fine-tune Chatterbox Nano
+
+Use the same English JSONL format with at least two recordings of one speaker. **Every clip must be longer than 5 seconds and at most 20 seconds** because each can serve as a Nano voice prompt.
+
+```sh
+python -m chatterbox.finetune data/train.jsonl runs/nano.safetensors \
+  --model nano --device cuda --steps 500 \
+  --preview-text "A gentle breeze moved the curtains in the kitchen."
+```
+
+For offline training, set `--base-dir` to the complete Nano snapshot. Use `--model nano --init runs/nano.safetensors` with a new output path to continue training. Add `--full` to update the full T3 transformer.
+
+Load the saved T3 weights into a Nano instance after loading its base weights and tokenizer.
+
+```python
+from chatterbox.tts_turbo import ChatterboxTurboTTS
+from safetensors.torch import load_file
+import torchaudio
+
+model = ChatterboxTurboTTS.from_pretrained(device="cuda", nano=True)
+model.t3.load_state_dict(load_file("runs/nano.safetensors"))
+audio = model.generate("Here is another sentence.", audio_prompt_path="data/a.wav")
+torchaudio.save("nano-preview.wav", audio, model.sr)
 ```
 
 ## Fine-tune Chatterbox Multilingual V3 or V2

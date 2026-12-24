@@ -139,7 +139,9 @@ class T3(nn.Module):
         speech_token_lens: torch.LongTensor,
         training=False,
     ):
-        _ensure_BOT_EOT(text_tokens, self.hp)
+        # GPT-2 inference uses raw tokenizer IDs without Llama text boundaries.
+        if not self.is_gpt:
+            _ensure_BOT_EOT(text_tokens, self.hp)
 
         # prepare custom input embeds
         embeds, len_cond = self.prepare_input_embeds(

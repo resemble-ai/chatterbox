@@ -1,4 +1,4 @@
-"""Single-speaker English and multilingual T3 training. Keep the speech codec and vocoder frozen."""
+"""Single-speaker English, Nano and multilingual T3 training. Keep the speech codec and vocoder frozen."""
 
 import argparse
 import json
@@ -26,7 +26,7 @@ def language_code(value, supported):
     return value.strip().lower()
 
 
-def read_examples(manifest, supported=("en",), default_language="en"):
+def read_examples(manifest, supported=("en",), default_language="en", *, nano=False):
     import soundfile as sf
 
     examples = {}
@@ -44,7 +44,10 @@ def read_examples(manifest, supported=("en",), default_language="en"):
         path = (manifest.parent / row["audio_filepath"]).resolve()
         speakers.add(row.get("speaker", "default"))
         text = row["text"].strip()
-        if path in examples or not text or not 2 <= sf.info(path).duration <= 20:
+        duration = sf.info(path).duration
+        if nano and not 5 < duration <= 20:
+            raise ValueError(f"Nano requires clips longer than 5s and at most 20s: {path}")
+        if path in examples or not text or not 2 <= duration <= 20:
             raise ValueError(f"Expected unique 2–20s clips with transcripts: {path}")
         signal, rate = sf.read(path, dtype="float32", always_2d=True)
         validate_audio(torch.from_numpy(signal).mean(dim=1), rate)
@@ -83,11 +86,19 @@ def check_base(path, model):
         raise ValueError(f"{path} was trained with --model {base}, got {model}")
 
 
+def new_t3(t3_class, hp):
+    t3 = t3_class(hp)
+    if t3.is_gpt:
+        # Match ChatterboxTurboTTS.from_local after loading the base checkpoint.
+        del t3.tfmr.wte
+    return t3
+
+
 def speech_loss(t3, cond, text, codes):
     hp = t3.hp
-    text = F.pad(
-        F.pad(text, (1, 0), value=hp.start_text_token), (0, 1), value=hp.stop_text_token
-    )
+    if not t3.is_gpt:
+        text = F.pad(text, (1, 0), value=hp.start_text_token)
+        text = F.pad(text, (0, 1), value=hp.stop_text_token)
     inputs = F.pad(codes, (1, 0), value=hp.start_speech_token)
     targets = F.pad(codes, (0, 1), value=hp.stop_speech_token)
     if text.size(1) > hp.max_text_tokens or inputs.size(1) > hp.max_speech_tokens:
@@ -110,7 +121,7 @@ def main():
     parser.add_argument("--device", default="cuda")
     parser.add_argument(
         "--model",
-        choices=["english", "multilingual-v3", "multilingual-v2"],
+        choices=["english", "nano", "multilingual-v3", "multilingual-v2"],
         default="english",
         help="Base model and tokenizer",
     )
@@ -159,13 +170,20 @@ def main():
     from .models.s3tokenizer import S3_SR
     from .models.t3 import T3
 
-    multilingual = args.model != "english"
+    nano = args.model == "nano"
+    multilingual = args.model.startswith("multilingual-")
     if multilingual:
         from .mtl_tts import SUPPORTED_LANGUAGES, ChatterboxMultilingualTTS, punc_norm
 
         model_class = ChatterboxMultilingualTTS
         supported = SUPPORTED_LANGUAGES
         load_options = {"t3_model": args.model.removeprefix("multilingual-")}
+    elif nano:
+        from .tts_turbo import ChatterboxTurboTTS, punc_norm
+
+        model_class = ChatterboxTurboTTS
+        supported = {"en"}
+        load_options = {"nano": True}
     else:
         from .tts import ChatterboxTTS, punc_norm
 
@@ -181,7 +199,7 @@ def main():
         default = None if multilingual else "en"
         if args.language is not None:
             default = language_code(args.language, supported)
-        examples = read_examples(args.manifest, supported, default)
+        examples = read_examples(args.manifest, supported, default, nano=nano)
         if args.preview_text:
             preview_language, preview_ref = preview_settings(
                 examples, args.preview_language, supported
@@ -197,7 +215,7 @@ def main():
     hp = model.t3.hp
     device = model.device
     if args.fresh_t3:
-        model.t3 = T3(hp).to(device)
+        model.t3 = new_t3(T3, hp).to(device)
     t3 = model.t3
     if args.init:
         t3.load_state_dict(load_file(str(args.init)))
@@ -212,12 +230,13 @@ def main():
             wav, _ = librosa.load(target.path, sr=S3_SR)
             codes, lengths = model.s3gen.tokenizer([wav])
             codes = codes.reshape(1, -1)[:, : int(lengths[0])].long().to(device)
-            token_options = {"language_id": target.language_id} if multilingual else {}
-            text = (
-                model.tokenizer.text_to_tokens(punc_norm(target.text), **token_options)
-                .long()
-                .to(device)
-            )
+            normalized = punc_norm(target.text)
+            if nano:
+                text = model.tokenizer(normalized, return_tensors="pt").input_ids
+            else:
+                options = {"language_id": target.language_id} if multilingual else {}
+                text = model.tokenizer.text_to_tokens(normalized, **options)
+            text = text.long().to(device)
         optimizer.zero_grad(set_to_none=True)
         loss = speech_loss(t3, model.conds.t3, text, codes)
         loss.backward()
@@ -238,7 +257,7 @@ def main():
         import soundfile as sf
 
         del loss, optimizer, params, t3, model.t3
-        model.t3 = T3(hp)
+        model.t3 = new_t3(T3, hp)
         model.t3.load_state_dict(load_file(str(args.output)))
         model.t3.to(device).eval()
         preview_options = {"language_id": preview_language} if multilingual else {}
