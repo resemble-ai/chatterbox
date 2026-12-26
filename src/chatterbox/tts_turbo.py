@@ -1,5 +1,6 @@
 import os
 import math
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -158,14 +159,24 @@ class ChatterboxTurboTTS:
         hp.use_perceiver_resampler = False
         hp.emotion_adv = False
 
-        t3 = T3(hp)
+        keep_text_on_cpu = not nano and torch.device(device).type == "cuda"
+        with torch.device("cpu") if keep_text_on_cpu else nullcontext():
+            t3 = T3(hp)
         t3_ckpt = "t3_nano_v1.safetensors" if nano else "t3_turbo_v1.safetensors"
         t3_state = load_file(ckpt_dir / t3_ckpt)
         if "model" in t3_state.keys():
             t3_state = t3_state["model"][0]
         t3.load_state_dict(t3_state)
         del t3.tfmr.wte
-        t3.to(device).eval()
+        if keep_text_on_cpu:
+            # Turbo only looks up text once per utterance and never uses the
+            # text head for generation. Leave both tables on the CPU.
+            for name, module in t3.named_children():
+                if name not in ("text_emb", "text_head"):
+                    module.to(device)
+        else:
+            t3.to(device)
+        t3.eval()
 
         s3gen = S3Gen(meanflow=True)
         weights = load_file(ckpt_dir / "s3gen_meanflow.safetensors")
@@ -293,7 +304,7 @@ class ChatterboxTurboTTS:
         # Norm and tokenize text
         text = punc_norm(text)
         text_tokens = self.tokenizer(text, return_tensors="pt", padding=True, truncation=True)
-        text_tokens = text_tokens.input_ids.to(self.device)
+        text_tokens = text_tokens.input_ids.to(self.t3.text_emb.weight.device)
 
         speech_tokens = self.t3.inference_turbo(
             t3_cond=self.conds.t3,

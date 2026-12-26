@@ -109,7 +109,8 @@ class T3(nn.Module):
     ):
         # prepare input embeddings (skip backbone tranformer embeddings)
         cond_emb = self.prepare_conditioning(t3_cond)  # (B, len_cond, dim)
-        text_emb = self.text_emb(text_tokens)  # (B, len_text, dim)
+        text_ids = text_tokens.to(self.text_emb.weight.device)
+        text_emb = self.text_emb(text_ids).to(cond_emb.device)  # (B, len_text, dim)
         if cfg_weight > 0.0 and not self.is_gpt:
             text_emb[1].zero_()  # CFG uncond
 
@@ -177,7 +178,18 @@ class T3(nn.Module):
             speech_latents[i, :stl[i]] = hidden_states[i, speech_start:speech_end]
 
         # logit projection
-        text_logits = self.text_head(text_latents)
+        head_device = self.text_head.weight.device
+        if head_device == device:
+            text_logits = self.text_head(text_latents)
+        else:
+            # Keep forward/loss usable with the split Turbo model. Match the
+            # compute device's autocast settings for the CPU projection.
+            with torch.autocast(
+                head_device.type,
+                dtype=torch.get_autocast_dtype(device.type),
+                enabled=torch.is_autocast_enabled(device.type),
+            ):
+                text_logits = self.text_head(text_latents.to(head_device)).to(device)
         speech_logits = self.speech_head(speech_latents)
 
         return AttrDict(
@@ -406,7 +418,7 @@ class T3(nn.Module):
             logits_processors.append(RepetitionPenaltyLogitsProcessor(repetition_penalty))
 
 
-        speech_start_token = self.hp.start_speech_token * torch.ones_like(text_tokens[:, :1])
+        speech_start_token = self.hp.start_speech_token * torch.ones_like(text_tokens[:, :1], device=self.device)
         embeds, _ = self.prepare_input_embeds(
             t3_cond=t3_cond,
             text_tokens=text_tokens,
