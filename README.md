@@ -59,7 +59,13 @@ Choose the right model for your application.
 pip install chatterbox-tts
 ```
 
-Alternatively, you can install from source:
+If the PyPI install raises `TypeError: 'NoneType' object is not callable` at
+`perth.PerthImplicitWatermarker()`, use the source install below. The PyPI
+release of `resemble-perth` 1.0.1 imports `pkg_resources`, which setuptools 82
+removed. Installing Chatterbox from source resolves a newer Perth that loads
+the watermarking model without `pkg_resources`.
+
+To install from source:
 ```shell
 # conda create -yn chatterbox python=3.11
 # conda activate chatterbox
