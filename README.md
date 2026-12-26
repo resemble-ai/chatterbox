@@ -70,6 +70,13 @@ pip install -e .
 ```
 We developed and tested Chatterbox on Python 3.11 on Debian 11 OS; the versions of the dependencies are pinned in `pyproject.toml` to ensure consistency. You can modify the code or dependencies in this installation mode.
 
+The Gradio demo apps in the repository root (`gradio_tts_app.py`, `gradio_tts_turbo_app.py`, `gradio_vc_app.py`, `multilingual_app.py`) need the optional `demo` extra:
+```shell
+pip install "chatterbox-tts[demo]"
+# or, from source:
+pip install -e ".[demo]"
+```
+
 ## Usage
 
 ##### Chatterbox-Turbo
