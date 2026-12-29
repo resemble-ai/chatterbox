@@ -236,6 +236,39 @@ class ChineseCangjieConverter:
         return "".join(output)
 
 
+# Hamza/madda-bearing Arabic letters and the plain letter each maps to.
+# NFKD decomposes أ إ آ ؤ ئ into a base letter plus a combining hamza/madda
+# mark (U+0653/U+0654/U+0655); the model does not realize those marks, so the
+# hamza onset is lost in synthesis (issue #555). Mapping to the plain letter
+# first is the standard CAMeL normalize_alef operation.
+_ARABIC_HAMZA_MAP = str.maketrans({
+    "أ": "ا",  # U+0623 -> U+0627
+    "إ": "ا",  # U+0625 -> U+0627
+    "آ": "ا",  # U+0622 -> U+0627
+    "ٱ": "ا",  # U+0671 -> U+0627
+    "ؤ": "و",  # U+0624 -> U+0648
+    "ئ": "ي",  # U+0626 -> U+064A
+})
+# Already-decomposed spellings of the same letters (base + combining mark).
+_ARABIC_DECOMPOSED_HAMZA = (
+    ("ا\u0654", "ا"), ("ا\u0655", "ا"), ("ا\u0653", "ا"),
+    ("و\u0654", "و"), ("ي\u0654", "ي"),
+)
+
+
+def normalize_arabic_hamza(text: str) -> str:
+    """Map hamza/madda-bearing Arabic letters to their plain letter.
+
+    Runs before NFKD so أ إ آ ٱ ؤ ئ reach the tokenizer as ا و ي instead of
+    a base letter plus a combining mark the model drops.
+    """
+    if not any("\u0622" <= c <= "\u0671" for c in text):
+        return text
+    for decomposed, plain in _ARABIC_DECOMPOSED_HAMZA:
+        text = text.replace(decomposed, plain)
+    return text.translate(_ARABIC_HAMZA_MAP)
+
+
 def add_russian_stress(text: str) -> str:
     """Russian text normalization: adds stress marks to Russian text."""
     global _russian_stresser
@@ -271,7 +304,7 @@ class MTLTokenizer:
         """
         Text preprocessor that handles lowercase conversion and NFKD normalization.
         """
-        preprocessed_text = raw_text
+        preprocessed_text = normalize_arabic_hamza(raw_text)
         if lowercase:
             preprocessed_text = preprocessed_text.lower()
         if nfkd_normalize:
