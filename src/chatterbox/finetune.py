@@ -57,11 +57,30 @@ def read_examples(manifest, supported=("en",), default_language="en", *, nano=Fa
     return list(examples.values())
 
 
-def select_pair(examples):
-    target = random.choice(examples)
-    others = [row for row in examples if row.path != target.path]
-    same_language = [row for row in others if row.language_id == target.language_id]
-    return target, random.choice(same_language or others)
+def reference_pools(examples):
+    """For each clip, keep its language group and its position in that group."""
+    groups = {}
+    pools = []
+    for row in examples:
+        group = groups.setdefault(row.language_id, [])
+        pools.append((group, len(group)))
+        group.append(row)
+    return pools
+
+
+def select_pair(examples, pools=None):
+    if pools is None:
+        pools = reference_pools(examples)
+    target = random.choice(range(len(examples)))
+    candidates, skip = pools[target]
+    if len(candidates) == 1:
+        candidates, skip = examples, target
+    # read_examples enforces unique paths. Skip the target in manifest order
+    # so a fixed seed still picks the same reference as filtering the list.
+    index = random.randrange(len(candidates) - 1)
+    if index >= skip:
+        index += 1
+    return examples[target], candidates[index]
 
 
 def preview_settings(examples, requested, supported):
@@ -223,8 +242,9 @@ def main():
     t3.speech_head.requires_grad_(True)
     params = [p for p in t3.parameters() if p.requires_grad]
     optimizer = torch.optim.AdamW(params, lr=args.lr)
+    pools = reference_pools(examples)
     for step in range(args.steps):
-        target, reference = select_pair(examples)
+        target, reference = select_pair(examples, pools)
         with torch.no_grad():
             model.prepare_conditionals(str(reference.path))
             wav, _ = librosa.load(target.path, sr=S3_SR)
