@@ -1,5 +1,6 @@
 """Run with PYTHONPATH=src/chatterbox python -m unittest discover tests."""
 
+import random
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,10 +8,12 @@ from unittest.mock import patch
 
 import torch
 from finetune import (
+    Example,
     check_base,
     new_t3,
     preview_settings,
     read_examples,
+    reference_pools,
     select_pair,
     speech_loss,
     validate_audio,
@@ -73,6 +76,21 @@ class TrainingTest(unittest.TestCase):
             manifest.write_text("\n".join(map(json.dumps, rows)))
             with self.assertRaises(ValueError):
                 read_examples(manifest)
+
+    def test_seeded_reference_sampling(self):
+        examples = [
+            Example(Path(f"{i}.wav"), "Hello", language)
+            for i, language in enumerate(["en", "fr", "en", "es", "en", "fr"])
+        ]
+        pools = reference_pools(examples)
+        expected = random.Random(42)
+        with patch("finetune.random", random.Random(42)):
+            for _ in range(100):
+                target = expected.choice(examples)
+                others = [row for row in examples if row.path != target.path]
+                same = [row for row in others if row.language_id == target.language_id]
+                reference = expected.choice(same or others)
+                self.assertEqual(select_pair(examples, pools), (target, reference))
 
     def test_tiny_t3_update_and_reload(self):
         self._check_update(T3Config(), 9)
